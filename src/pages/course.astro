@@ -1,0 +1,595 @@
+---
+import Base from '../layouts/Base.astro';
+import librarySource from '../course/library.py?raw';
+
+const sourceLines = librarySource.replace(/\r\n/g, '\n').split('\n');
+---
+
+<Base title="课程学习" description="操作图书借阅程序，回放真实的 Python 执行轨迹。" wide>
+  <div id="course-app">
+    <div class="course-intro">
+      <h1>图书借阅</h1>
+      <p>操作书单后，可以在源码面板里逐行回放这次操作实际经过的 Python 代码。</p>
+    </div>
+
+    <div class="course-grid">
+      <section class="card library-panel" aria-labelledby="course-library-title">
+        <h2 id="course-library-title">图书管理</h2>
+        <dl class="course-counts">
+          <div><dt>总数</dt><dd id="course-total">–</dd></div>
+          <div><dt>可借</dt><dd id="course-available">–</dd></div>
+          <div><dt>已借出</dt><dd id="course-borrowed">–</dd></div>
+        </dl>
+
+        <div class="course-feedback">
+          <p id="course-status" role="status" data-kind="info">正在加载 Python…</p>
+          <button id="course-retry" type="button" hidden>重试</button>
+          <a id="course-trace-link" href="#course-source-title" hidden>查看回放</a>
+        </div>
+        <noscript><p>储存书单和运行 Python 需要浏览器启用 JavaScript。</p></noscript>
+
+        <fieldset id="course-controls" disabled>
+          <legend class="visually-hidden">图书操作</legend>
+          <form id="course-query" class="course-query">
+            <label>
+              按编号查找
+              <input name="book_id" type="text" placeholder="例如 001" autocomplete="off" required />
+            </label>
+            <button type="submit">查找</button>
+          </form>
+
+          <form id="course-add" class="course-add" aria-label="新增图书">
+            <label>
+              编号
+              <input name="book_id" type="text" autocomplete="off" required />
+            </label>
+            <label>
+              书名
+              <input name="title" type="text" autocomplete="off" required />
+            </label>
+            <label>
+              作者
+              <input name="author" type="text" autocomplete="off" required />
+            </label>
+            <button type="submit">新增</button>
+          </form>
+
+          <button id="course-export" type="button">导出 CSV</button>
+          <div class="course-table-scroll" tabindex="0" role="region" aria-label="图书列表">
+            <table>
+              <caption class="visually-hidden">图书列表</caption>
+              <thead>
+                <tr>
+                  <th scope="col">编号</th>
+                  <th scope="col">书名</th>
+                  <th scope="col">作者</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="course-book-list">
+                <tr><td colspan="5">正在读取书单…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="source-panel" aria-labelledby="course-source-title">
+        <div class="source-heading">
+          <h2 id="course-source-title">Python 源码</h2>
+          <span class="source-filename">library.py</span>
+        </div>
+        <div class="source-toolbar" aria-label="执行轨迹回放">
+          <button id="course-play" type="button" disabled>播放</button>
+          <button id="course-next" type="button" disabled>下一步</button>
+          <span id="course-progress">等待操作</span>
+        </div>
+        <div id="course-source" tabindex="0" role="region" aria-label="完整 Python 源码">
+          {
+            sourceLines.map((line, index) => (
+              <div class="source-line" data-line={index + 1}>
+                <span aria-hidden="true">{index + 1}</span><code>{line}</code>
+              </div>
+            ))
+          }
+        </div>
+        <section class="output-panel" aria-labelledby="course-output-title">
+          <div class="output-heading">
+            <h3 id="course-output-title">运行输出</h3>
+            <span id="course-output-state" data-kind="info">等待操作</span>
+          </div>
+          <div id="course-output" tabindex="0" role="region" aria-label="Python 运行输出">
+            <p>操作结果会显示在这里。</p>
+          </div>
+        </section>
+      </section>
+    </div>
+  </div>
+</Base>
+
+<script>
+  import '../course/client';
+</script>
+
+<style>
+  :global(main.wrap-wide:has(#course-app)) {
+    max-width: 1280px;
+  }
+
+  #course-app {
+    margin-top: 28px;
+  }
+
+  .course-intro {
+    margin-bottom: 20px;
+  }
+
+  .course-intro h1 {
+    margin-bottom: 4px;
+    font-size: clamp(1.9rem, 4vw, 2.5rem);
+  }
+
+  .course-intro p {
+    margin: 0;
+    font-size: 0.95rem;
+  }
+
+  .course-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 18px;
+  }
+
+  .library-panel {
+    padding: 18px;
+  }
+
+  .library-panel h2,
+  .source-heading h2 {
+    margin: 0;
+    font-size: 1.15rem;
+  }
+
+  .course-counts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 12px 0 10px;
+  }
+
+  .course-counts div {
+    padding: 7px 12px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+
+  .course-counts dt {
+    font-size: 0.8rem;
+  }
+
+  .course-counts dd {
+    margin: 0;
+    color: var(--ink-strong);
+    font-size: 1.35rem;
+    font-weight: 700;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .course-feedback {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    margin: 0 0 10px;
+  }
+
+  #course-status {
+    flex: 1;
+    margin: 0;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+
+  #course-status[data-kind='error'] {
+    color: var(--accent-deep);
+    font-weight: 700;
+  }
+
+  #course-status[data-kind='success'] {
+    color: var(--ink-strong);
+    font-weight: 600;
+  }
+
+  #course-trace-link {
+    display: none;
+    flex-shrink: 0;
+    font-size: 0.82rem;
+    text-decoration: underline;
+  }
+
+  #course-controls {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .course-query,
+  .course-add {
+    display: grid;
+    gap: 8px;
+    align-items: end;
+    margin: 0 0 14px;
+  }
+
+  .course-query {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .course-add {
+    grid-template-columns: minmax(0, 0.6fr) minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  }
+
+  label {
+    display: grid;
+    gap: 3px;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  input,
+  button,
+  #course-book-list :global(button) {
+    min-height: 38px;
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--ink-strong);
+    font: inherit;
+    font-size: 0.85rem;
+  }
+
+  input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  button,
+  #course-book-list :global(button) {
+    cursor: pointer;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  form button {
+    background: var(--accent-soft);
+  }
+
+  button:enabled:hover,
+  #course-book-list :global(button:enabled:hover) {
+    border-color: var(--accent-deep);
+  }
+
+  button:disabled,
+  #course-book-list :global(button:disabled) {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  #course-export {
+    display: block;
+    margin: 0 0 8px auto;
+  }
+
+  .course-table-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+
+  table {
+    width: 100%;
+    min-width: 426px;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 0.84rem;
+    line-height: 1.45;
+  }
+
+  th,
+  #course-book-list :global(td),
+  #course-book-list :global(th) {
+    padding: 8px 7px;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+  }
+
+  th {
+    color: var(--ink-strong);
+    background: var(--bg);
+    white-space: nowrap;
+  }
+
+  #course-book-list :global(tr:last-child > *) {
+    border-bottom: 0;
+  }
+
+  #course-book-list :global(tr[data-selected]:not([data-selected='false'])) {
+    background: var(--accent-soft);
+  }
+
+  #course-book-list :global(td:last-child) {
+    white-space: nowrap;
+  }
+
+  #course-book-list :global(button) {
+    min-height: 34px;
+    margin: 2px 3px 2px 0;
+    padding: 4px 6px;
+    font-size: 0.8rem;
+  }
+
+  #course-book-list :global(button[data-action='delete']:not(:disabled)) {
+    color: var(--accent-deep);
+  }
+
+  #course-book-list :global([data-borrowed]) {
+    display: inline-block;
+    padding: 3px 6px;
+    border-radius: 5px;
+    background: var(--bg);
+    font-size: 0.76rem;
+    white-space: nowrap;
+  }
+
+  #course-book-list :global([data-borrowed]:not([data-borrowed='false'])) {
+    background: var(--accent-soft);
+    color: var(--ink-strong);
+  }
+
+  .source-panel {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid #3c3532;
+    border-radius: 18px;
+    background: #231f1d;
+    box-shadow: var(--shadow);
+    color: #fff;
+  }
+
+  .source-heading,
+  .source-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 15px;
+    border-bottom: 1px solid #453c37;
+    background: #2b2522;
+  }
+
+  .source-heading {
+    justify-content: space-between;
+  }
+
+  .source-heading h2 {
+    color: inherit;
+  }
+
+  .source-filename,
+  #course-source,
+  #course-output {
+    font-family: Consolas, 'Courier New', monospace;
+  }
+
+  .source-filename,
+  #course-progress {
+    color: #cfc3ba;
+    font-size: 0.82rem;
+  }
+
+  .source-toolbar {
+    padding-block: 8px;
+  }
+
+  .source-toolbar button {
+    min-height: 32px;
+    border-color: #53463e;
+    background: #38302b;
+    color: #fff;
+  }
+
+  #course-progress {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #course-source {
+    position: relative;
+    height: clamp(240px, 37vh, 420px);
+    overflow: auto;
+    padding: 9px 0;
+    font-size: 0.82rem;
+    line-height: 1.65;
+    tab-size: 4;
+  }
+
+  .source-line {
+    display: grid;
+    grid-template-columns: 3.25rem 1fr;
+    width: max-content;
+    min-width: 100%;
+    min-height: 1.65em;
+    padding-right: 16px;
+    border-left: 3px solid transparent;
+  }
+
+  .source-line span {
+    padding-right: 12px;
+    color: #b8aaa0;
+    text-align: right;
+    user-select: none;
+  }
+
+  .source-line code {
+    color: #fff;
+    font: inherit;
+    white-space: pre;
+  }
+
+  .source-line[aria-current='step'] {
+    border-left-color: #ff6469;
+    background: #472629;
+  }
+
+  .source-line[aria-current='step'] code,
+  .source-line[aria-current='step'] span {
+    color: #ff9a9d;
+  }
+
+  .output-panel {
+    border-top: 1px solid #453c37;
+    background: #1d1a19;
+  }
+
+  .output-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 15px;
+    border-bottom: 1px solid #453c37;
+    background: #2b2522;
+  }
+
+  .output-heading h3 {
+    margin: 0;
+    color: #fff;
+    font-size: 0.93rem;
+  }
+
+  #course-output-state {
+    padding: 2px 9px;
+    border-radius: 6px;
+    background: #3c332e;
+    color: #e0d4cb;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  #course-output-state[data-kind='success'] {
+    background: #233a2a;
+    color: #b3e5bc;
+  }
+
+  #course-output-state[data-kind='error'] {
+    background: #472629;
+    color: #ffb3b5;
+  }
+
+  #course-output {
+    min-height: 6rem;
+    max-height: 9rem;
+    overflow: auto;
+    padding: 9px 15px;
+    color: #e4dbd4;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  #course-output > p {
+    margin: 0;
+    color: #cfc3ba;
+  }
+
+  #course-output :global(.output-entry + .output-entry) {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid #453c37;
+  }
+
+  #course-output :global(.output-command),
+  #course-output :global(.output-message) {
+    margin: 0;
+    white-space: pre-wrap;
+  }
+
+  #course-output :global(.output-command) {
+    color: #cfc3ba;
+  }
+
+  #course-output :global(.output-entry[data-kind='success'] .output-message) {
+    color: #b3e5bc;
+  }
+
+  #course-output :global(.output-entry[data-kind='error'] .output-message) {
+    color: #ffb3b5;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 860px) {
+    .course-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    #course-source {
+      height: 370px;
+    }
+
+    #course-trace-link:not([hidden]) {
+      display: inline-block;
+    }
+  }
+
+  @media (max-width: 500px) {
+    .library-panel {
+      padding: 13px;
+    }
+
+    .course-add {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .course-add button {
+      justify-self: start;
+    }
+
+    table {
+      min-width: 0;
+    }
+
+    #course-book-list :global(td:last-child) {
+      white-space: normal;
+    }
+
+    #course-source {
+      height: 280px;
+    }
+
+    .source-line {
+      grid-template-columns: 2.65rem minmax(0, 1fr);
+      width: 100%;
+    }
+
+    .source-line code {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+</style>
