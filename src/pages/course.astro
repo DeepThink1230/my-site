@@ -21,6 +21,19 @@ const sourceLines = librarySource.replace(/\r\n/g, '\n').split('\n');
           <div><dt>已借出</dt><dd id="course-borrowed">–</dd></div>
         </dl>
 
+        <div class="course-sync">
+          <div class="course-sync-bar">
+            <label class="course-sync-mode-label" for="course-sync-mode">书单</label>
+            <select id="course-sync-mode">
+              <option value="shared" selected>共享书单</option>
+              <option value="local">本机书单</option>
+            </select>
+            <button id="course-sync-refresh" type="button">立即同步</button>
+          </div>
+          <p id="course-sync-status" aria-live="polite" data-kind="info">正在连接共享书单…</p>
+          <p id="course-sync-note">共享书单的改动对其他访客可见。</p>
+        </div>
+
         <div class="course-feedback">
           <p id="course-status" role="status" data-kind="info">正在加载 Python…</p>
           <button id="course-retry" type="button" hidden>重试</button>
@@ -179,6 +192,37 @@ const sourceLines = librarySource.replace(/\r\n/g, '\n').split('\n');
     font-variant-numeric: tabular-nums;
   }
 
+  .course-sync {
+    padding: 9px 11px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+  }
+
+  .course-sync-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+
+  #course-sync-status,
+  #course-sync-note {
+    margin: 5px 0 0;
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+
+  #course-sync-status[data-kind='success'] {
+    color: var(--ink-strong);
+    font-weight: 600;
+  }
+
+  #course-sync-status[data-kind='error'] {
+    color: var(--accent-deep);
+    font-weight: 700;
+  }
+
   .course-feedback {
     display: flex;
     align-items: center;
@@ -243,6 +287,7 @@ const sourceLines = librarySource.replace(/\r\n/g, '\n').split('\n');
 
   input,
   button,
+  #course-sync-mode,
   #course-book-list :global(button) {
     min-height: 38px;
     padding: 5px 10px;

@@ -1,4 +1,6 @@
 import type { BookRecord, Operation, Request, Response } from './worker';
+import { fetchSharedBooks, isBookRecord, saveSharedBooks } from './sync';
+import type { SharedBooks } from './sync';
 
 const controls = document.querySelector<HTMLFieldSetElement>('#course-controls')!;
 const queryForm = document.querySelector<HTMLFormElement>('#course-query')!;
@@ -9,6 +11,10 @@ const total = document.querySelector<HTMLElement>('#course-total')!;
 const available = document.querySelector<HTMLElement>('#course-available')!;
 const borrowed = document.querySelector<HTMLElement>('#course-borrowed')!;
 const status = document.querySelector<HTMLElement>('#course-status')!;
+const syncStatus = document.querySelector<HTMLElement>('#course-sync-status')!;
+const syncMode = document.querySelector<HTMLSelectElement>('#course-sync-mode')!;
+const syncRefresh = document.querySelector<HTMLButtonElement>('#course-sync-refresh')!;
+const syncNote = document.querySelector<HTMLElement>('#course-sync-note')!;
 const retry = document.querySelector<HTMLButtonElement>('#course-retry')!;
 const traceLink = document.querySelector<HTMLAnchorElement>('#course-trace-link')!;
 const source = document.querySelector<HTMLElement>('#course-source')!;
@@ -21,6 +27,7 @@ const progress = document.querySelector<HTMLElement>('#course-progress')!;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 const storageKey = 'my-life-site.course.books.v1';
+const modeKey = 'my-life-site.course.mode.v1';
 const csvFilename = 'books.csv';
 const actionLabels: Record<Operation['action'], string> = {
   list: '显示书单',
@@ -32,6 +39,8 @@ const actionLabels: Record<Operation['action'], string> = {
   stats: '统计',
 };
 let worker: Worker | undefined;
+let shared: SharedBooks | undefined;
+let refreshing = false;
 let trace: number[] = [];
 let position = -1;
 let timer: number | undefined;
@@ -40,6 +49,42 @@ let highlighted: HTMLElement | undefined;
 function setStatus(message: string, kind: 'info' | 'success' | 'error' = 'info') {
   status.textContent = message;
   status.dataset.kind = kind;
+}
+
+function setSyncStatus(message: string, kind: 'info' | 'success' | 'error' = 'info') {
+  if (syncStatus.textContent !== message) syncStatus.textContent = message;
+  syncStatus.dataset.kind = kind;
+}
+
+function showMode(snapshot: SharedBooks | undefined) {
+  shared = snapshot;
+  syncMode.value = shared ? 'shared' : 'local';
+  syncRefresh.hidden = !shared;
+  syncNote.hidden = !shared;
+  if (shared) setSyncStatus('共享书单已同步', 'success');
+  else setSyncStatus('当前书单保存在此浏览器');
+}
+
+function setBusy(busy: boolean) {
+  controls.disabled = busy;
+  syncMode.disabled = busy;
+  syncRefresh.disabled = busy;
+}
+
+function prefersShared() {
+  try {
+    return localStorage.getItem(modeKey) !== 'local';
+  } catch {
+    return true;
+  }
+}
+
+function rememberMode(mode: string) {
+  try {
+    localStorage.setItem(modeKey, mode);
+  } catch {
+    // Switching still works when the browser has disallowed storage.
+  }
 }
 
 function setOutputState(message: string, kind: 'info' | 'success' | 'error' = 'info') {
@@ -70,15 +115,16 @@ function readRecords(): BookRecord[] | null {
   try {
     const records: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     if (!Array.isArray(records)) return null;
-    return records.every(book =>
-      typeof book?.book_id === 'string' &&
-      typeof book.title === 'string' &&
-      typeof book.author === 'string' &&
-      typeof book.is_borrowed === 'boolean'
-    ) ? records : null;
+    return records.every(isBookRecord) ? records : null;
   } catch {
     return null;
   }
+}
+
+async function replaceBooks(runtime: Worker, records: BookRecord[] | null) {
+  const response = await exchange(runtime, { type: 'replace', records }, 10_000);
+  if (response.type !== 'ready') throw new Error('Unexpected book list response');
+  return response;
 }
 
 function exchange(runtime: Worker, request: Request, timeout: number) {
@@ -220,7 +266,7 @@ traceLink.addEventListener('click', keepHighlightedInView);
 function fail(command: string, message: string) {
   worker?.terminate();
   worker = undefined;
-  controls.disabled = true;
+  setBusy(true);
   retry.hidden = false;
   setStatus(message, 'error');
   setOutputState('运行报错', 'error');
@@ -229,39 +275,152 @@ function fail(command: string, message: string) {
 
 async function initialize() {
   retry.hidden = true;
-  controls.disabled = true;
+  setBusy(true);
   setStatus('正在加载 Python…');
   setOutputState('正在加载 Python…');
+  const wantsShared = prefersShared();
+  if (wantsShared) setSyncStatus('正在连接共享书单…');
   try {
+    const startingSnapshot = wantsShared ? await fetchSharedBooks().catch(() => undefined) : undefined;
     worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     const source = sourceLines.map(line => line.querySelector('code')!.textContent).join('\n');
-    const response = await exchange(worker, { type: 'initialize', source, records: readRecords() }, 45_000);
+    const records = startingSnapshot?.records ?? readRecords();
+    const response = await exchange(worker, { type: 'initialize', source, records }, 45_000);
     if (response.type !== 'ready') throw new Error('Unexpected Python response');
+    showMode(startingSnapshot);
+    if (wantsShared && !startingSnapshot) {
+      setSyncStatus('共享书单暂不可用，当前显示本机书单', 'error');
+    }
     renderBooks(response);
     setStatus('输入编号查找图书，或从书单里选择一次操作。');
     setOutputState('Python 已就绪', 'success');
-    controls.disabled = false;
+    setBusy(false);
   } catch {
     fail('启动 Python', 'Python 加载失败，请重试。');
   }
 }
 
+async function switchMode(nextMode: string) {
+  if (!worker || controls.disabled) {
+    syncMode.value = shared ? 'shared' : 'local';
+    return;
+  }
+
+  const runtime = worker;
+  setBusy(true);
+  let snapshot: SharedBooks | undefined;
+  if (nextMode === 'shared') {
+    setSyncStatus('正在连接共享书单…');
+    try {
+      snapshot = await fetchSharedBooks();
+    } catch {
+      syncMode.value = 'local';
+      setSyncStatus('共享书单暂不可用，当前显示本机书单', 'error');
+      setBusy(false);
+      return;
+    }
+  }
+
+  try {
+    const refreshed = await replaceBooks(runtime, snapshot?.records ?? readRecords());
+    showMode(snapshot);
+    rememberMode(nextMode);
+    renderBooks(refreshed);
+    setTrace([]);
+    setStatus(snapshot ? '已打开共享书单。' : '已打开本机书单。');
+    setBusy(false);
+  } catch {
+    fail('切换书单', '切换书单失败，请重试。');
+  }
+}
+
+async function refreshSharedBooks() {
+  if (!shared || !worker || controls.disabled || refreshing) return;
+  const activeSnapshot = shared;
+  const runtime = worker;
+  refreshing = true;
+  try {
+    let latest: SharedBooks;
+    try {
+      latest = await fetchSharedBooks();
+    } catch {
+      if (shared === activeSnapshot && worker === runtime) {
+        setSyncStatus('暂时无法同步，正在重试', 'error');
+      }
+      return;
+    }
+    if (shared !== activeSnapshot || worker !== runtime || controls.disabled) return;
+
+    if (latest.revision > shared.revision) {
+      const focused = document.activeElement;
+      const selected = bookList.querySelector<HTMLElement>('tr[data-selected]')?.dataset.bookId;
+      setBusy(true);
+      const refreshed = await replaceBooks(runtime, latest.records);
+      shared = latest;
+      renderBooks(refreshed, selected);
+      setBusy(false);
+      if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true });
+    }
+    setSyncStatus('共享书单已同步', 'success');
+  } catch {
+    fail('同步书单', '同步后的书单加载失败，请重试。');
+  } finally {
+    refreshing = false;
+  }
+}
+
+type OperationResult = Extract<Response, { type: 'result' }>;
+
+async function syncChange(runtime: Worker, operation: Operation, result: OperationResult) {
+  const previous = shared!;
+  let update: Awaited<ReturnType<typeof saveSharedBooks>>;
+  try {
+    update = await saveSharedBooks(previous.revision, operation);
+  } catch {
+    const restored = await replaceBooks(runtime, previous.records);
+    shared = { ...previous };
+    setSyncStatus('未收到同步确认，正在重试读取', 'error');
+    return {
+      ...result,
+      records: restored.records,
+      counts: restored.counts,
+      result: { ok: false, message: '未收到写入确认，请同步书单后再试。' },
+      lines: [],
+    };
+  }
+
+  const confirmed = await replaceBooks(runtime, update.snapshot.records);
+  shared = update.snapshot;
+  setSyncStatus('共享书单已同步', 'success');
+  return {
+    ...result,
+    records: confirmed.records,
+    counts: confirmed.counts,
+    result: update.accepted ? result.result : { ok: false, message: update.message },
+    lines: update.accepted ? result.lines : [],
+  };
+}
+
 async function operate(operation: Operation, trigger?: HTMLButtonElement) {
   if (!worker || controls.disabled) return;
   const command = [actionLabels[operation.action], operation.book_id?.trim()].filter(Boolean).join(' ');
-  controls.disabled = true;
+  setBusy(true);
   setOutputState('正在执行…');
   setTrace([]);
   try {
-    const response = await exchange(worker, { type: 'operate', operation }, 10_000);
+    let response = await exchange(worker, { type: 'operate', operation }, 10_000);
     if (response.type !== 'result') throw new Error('Unexpected Python response');
+    const changesBooks = ['add', 'borrow', 'return', 'delete'].includes(operation.action);
+    if (response.result.ok && changesBooks && shared) {
+      response = await syncChange(worker, operation, response);
+    }
     const { result, records } = response;
     renderBooks(response, result.book_id);
     let message = result.message;
     if (result.ok && operation.action === 'query') {
       message = `查找成功 · ${message}`;
     }
-    if (result.ok && ['add', 'borrow', 'return', 'delete'].includes(operation.action)) {
+    if (result.ok && changesBooks && !shared) {
       try {
         localStorage.setItem(storageKey, JSON.stringify(records));
       } catch {
@@ -273,7 +432,7 @@ async function operate(operation: Operation, trigger?: HTMLButtonElement) {
     appendOutput(command, result.ok ? message : `业务提示 · ${message}`, result.ok ? 'success' : 'info');
     setTrace(response.lines);
     if (result.ok && operation.action === 'add') addForm.reset();
-    controls.disabled = false;
+    setBusy(false);
     if (trigger) {
       const row = [...bookList.rows].find(row => row.dataset.bookId === operation.book_id);
       row?.querySelector<HTMLButtonElement>(`[data-action="${operation.action}"]`)?.focus();
@@ -319,7 +478,7 @@ async function exportBooks() {
   if (!worker || controls.disabled) return;
   const runtime = worker;
   const command = '导出 CSV';
-  controls.disabled = true;
+  setBusy(true);
   setOutputState('正在导出 CSV…');
 
   try {
@@ -366,7 +525,7 @@ async function exportBooks() {
       appendOutput(command, message, 'error');
     }
   } finally {
-    controls.disabled = !worker;
+    setBusy(!worker);
   }
 }
 
@@ -398,4 +557,12 @@ bookList.addEventListener('click', event => {
 
 retry.addEventListener('click', () => void initialize());
 exportButton.addEventListener('click', () => void exportBooks());
+syncMode.addEventListener('change', () => void switchMode(syncMode.value));
+syncRefresh.addEventListener('click', () => void refreshSharedBooks());
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void refreshSharedBooks();
+});
+window.setInterval(() => {
+  if (!document.hidden) void refreshSharedBooks();
+}, 5000);
 void initialize();

@@ -19,6 +19,7 @@ export interface Operation {
 
 export type Request =
   | { type: 'initialize'; source: string; records: BookRecord[] | null }
+  | { type: 'replace'; records: BookRecord[] | null }
   | { type: 'operate'; operation: Operation }
   | { type: 'export' };
 
@@ -47,19 +48,23 @@ from importlib import import_module
 
 sys.path.insert(0, "/course")
 library = import_module("library")
-saved_books = json.loads(course_saved_books)
-books = (
-    library.load_books("/course/books.csv")
-    if saved_books is None
-    else library.books_from_records(saved_books)
-)
-del course_saved_books
+books = []
 
 def course_snapshot():
     return {
         "records": library.book_records(books),
         "counts": library.statistics(books),
     }
+
+def course_replace(records_json):
+    global books
+    records = json.loads(records_json)
+    books = (
+        library.load_books("/course/books.csv")
+        if records is None
+        else library.books_from_records(records)
+    )
+    return json.dumps(dict(course_snapshot(), type="ready"))
 
 def trace_course_call(function, *args, **kwargs):
     lines = []
@@ -97,6 +102,15 @@ def course_export():
 const runtimeURL = new URL(`${import.meta.env.BASE_URL}pyodide/`, self.location.href);
 let python: PyodideInterface | undefined;
 
+function replaceBooks(runtime: PyodideInterface, records: BookRecord[] | null) {
+  runtime.globals.set('course_saved_books', JSON.stringify(records));
+  try {
+    return JSON.parse(runtime.runPython('course_replace(course_saved_books)'));
+  } finally {
+    runtime.globals.delete('course_saved_books');
+  }
+}
+
 async function initialize(source: string, records: BookRecord[] | null) {
   const loaderURL = new URL('pyodide.mjs', runtimeURL).href;
   const { loadPyodide }: typeof import('pyodide') = await import(/* @vite-ignore */ loaderURL);
@@ -104,10 +118,10 @@ async function initialize(source: string, records: BookRecord[] | null) {
   runtime.FS.mkdir('/course');
   runtime.FS.writeFile('/course/library.py', source);
   runtime.FS.writeFile('/course/books.csv', sample);
-  runtime.globals.set('course_saved_books', JSON.stringify(records));
   runtime.runPython(pythonAdapter);
+  const response = replaceBooks(runtime, records);
   python = runtime;
-  return JSON.parse(python.runPython('json.dumps(dict(course_snapshot(), type="ready"))'));
+  return response;
 }
 
 self.addEventListener('message', async (event: MessageEvent<Request>) => {
@@ -118,7 +132,9 @@ self.addEventListener('message', async (event: MessageEvent<Request>) => {
       response = await initialize(request.source, request.records);
     } else {
       if (!python) throw new Error('Python runtime is not ready');
-      if (request.type === 'export') {
+      if (request.type === 'replace') {
+        response = replaceBooks(python, request.records);
+      } else if (request.type === 'export') {
         const lines = JSON.parse(python.runPython('course_export()'));
         const contents = python.FS.readFile(exportPath, { encoding: 'utf8' });
         response = { type: 'exported', contents, lines };
