@@ -1,0 +1,288 @@
+---
+import { pageTextLimit } from '../site-copy-fields.js';
+---
+
+<dialog id="site-page-text-dialog" class="page-text-dialog" aria-labelledby="page-text-title">
+  <form id="site-page-text-form">
+    <h2 id="page-text-title">编辑文字</h2>
+    <textarea id="site-page-text-input" aria-label="选中的文字" rows="5" maxlength={pageTextLimit}></textarea>
+    <p id="site-page-text-status" role="status"></p>
+    <div class="page-text-actions">
+      <button type="submit" class="page-text-save">保存</button>
+      <button type="button" id="site-page-text-cancel" class="page-text-cancel">取消</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  import { normalizeTextPage, sharedTextScope } from '../site-copy-fields.js';
+  import { saveSiteText, subscribeSiteCopy, type CopyState } from '../scripts/site-copy';
+
+  type Target = {
+    node: Text;
+    initial: string;
+    leading: string;
+    trailing: string;
+    scope: string;
+    key: string;
+    wrapper?: HTMLSpanElement;
+  };
+
+  const modeButton = document.querySelector<HTMLButtonElement>('#site-copy-mode')!;
+  const dialog = document.querySelector<HTMLDialogElement>('#site-page-text-dialog')!;
+  const form = document.querySelector<HTMLFormElement>('#site-page-text-form')!;
+  const input = document.querySelector<HTMLTextAreaElement>('#site-page-text-input')!;
+  const feedback = document.querySelector<HTMLElement>('#site-page-text-status')!;
+  const cancel = document.querySelector<HTMLButtonElement>('#site-page-text-cancel')!;
+  const save = form.querySelector<HTMLButtonElement>('[type=submit]')!;
+  const markers = new WeakMap<HTMLElement, Target>();
+  const page = normalizeTextPage(location.pathname) || '/';
+  const ignore = [
+    'script', 'style', 'noscript', 'template', 'pre', 'kbd', 'svg', 'select',
+    '[hidden]', '[aria-hidden="true"]', '.visually-hidden', '[data-page-copy-ignore]', '[data-copy-field]',
+    '#gb-list', '#gb-count', '#gb-submit', '#gb-admin-row',
+    '#course-book-list', '.course-counts dd', '#course-sync-status', '#course-sync-note',
+    '#course-status', '#course-progress', '#course-source', '#course-output-state', '#course-output',
+  ].join(',');
+  let current: CopyState;
+  let targetDiscovery: Promise<Target[]> | undefined;
+  let targets: Target[] = [];
+  let editing = false;
+  let selection: { target: Target; revision: number } | undefined;
+
+  function structuralPath(node: Node, root: Element): string {
+    const positions: string[] = [];
+    let cursor = node;
+    while (cursor !== root) {
+      const parent = cursor.parentElement!;
+      const meaningful = Array.from(parent.childNodes).filter(
+        child => child.nodeType === Node.ELEMENT_NODE || child.textContent?.trim()
+      );
+      positions.unshift(meaningful.indexOf(cursor as ChildNode).toString(36));
+      if (parent.dataset.pageTextAnchor) {
+        positions.unshift(parent.dataset.pageTextAnchor);
+        break;
+      }
+      cursor = parent;
+    }
+    return positions.join('.');
+  }
+
+  async function discoverTargets(): Promise<Target[]> {
+    const groups = [
+      ['brand', '.site-header .site-title', sharedTextScope],
+      ['menu', '.site-header .nav', sharedTextScope],
+      ['footer', '.site-footer .wrap', sharedTextScope],
+      ['page', 'main', page],
+    ];
+    const found: Promise<Target>[] = [];
+    for (const [zone, selector, scope] of groups) {
+      const root = document.querySelector(selector);
+      if (!root) continue;
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          return node.textContent?.trim() && !node.parentElement?.closest(ignore)
+            ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        },
+      });
+      for (let next = walk.nextNode(); next; next = walk.nextNode()) {
+        const node = next as Text;
+        const initial = node.data.trim();
+        const leading = node.data.match(/^\s*/)?.[0] || '';
+        const trailing = node.data.match(/\s*$/)?.[0] || '';
+        const anchor = structuralPath(node, root);
+        // Include the untouched source so a newly written article or heading
+        // never inherits an override belonging to older content in that slot.
+        const identity = new TextEncoder().encode(JSON.stringify([zone, anchor, initial]));
+        found.push(crypto.subtle.digest('SHA-256', identity).then(buffer => ({
+          node, initial, leading, trailing, scope,
+          key: [...new Uint8Array(buffer).slice(0, 16)].map(byte => byte.toString(16).padStart(2, '0')).join(''),
+        })));
+      }
+    }
+    return Promise.all(found);
+  }
+
+  function wrap(target: Target) {
+    if (target.wrapper) return target.wrapper;
+    const span = document.createElement('span');
+    target.node.replaceWith(span);
+    span.append(target.node);
+    markers.set(span, target);
+    target.wrapper = span;
+    return span;
+  }
+
+  function syncTargets() {
+    for (const target of targets) {
+      const record = current.texts[`${target.scope}:${target.key}`];
+      const text = record?.value ?? target.initial;
+      const next = target.leading + text + target.trailing;
+      const multiline = !!record && text.includes('\n');
+      if (target.node.data !== next) target.node.data = next;
+
+      if (editing || multiline) {
+        const span = wrap(target);
+        span.classList.toggle('page-copy-multiline', multiline);
+        span.classList.toggle('page-copy-selectable', editing);
+        span.toggleAttribute('data-copy-empty', !text);
+        if (editing) {
+          span.tabIndex = 0;
+          span.setAttribute('role', 'button');
+          span.setAttribute('aria-label', '编辑 ' + (text.slice(0, 32) || '空文字'));
+        } else {
+          span.removeAttribute('tabindex');
+          span.removeAttribute('role');
+          span.removeAttribute('aria-label');
+        }
+      } else if (target.wrapper) {
+        target.wrapper.replaceWith(target.node);
+        target.wrapper = undefined;
+      }
+    }
+  }
+
+  function setMode(next: boolean) {
+    editing = next;
+    modeButton.setAttribute('aria-pressed', String(next));
+    modeButton.textContent = next ? '结束编辑' : '编辑文字';
+    syncTargets();
+  }
+
+  subscribeSiteCopy(state => {
+    current = state;
+    modeButton.hidden = !state.canEdit;
+    if (!state.canEdit && editing) {
+      if (dialog.open) dialog.close();
+      setMode(false);
+    }
+
+    if (state.canEdit || Object.keys(state.texts).length) {
+      targetDiscovery ??= discoverTargets();
+      void targetDiscovery.then(found => {
+        targets = found;
+        syncTargets();
+      });
+    }
+  });
+
+  modeButton.addEventListener('click', async () => {
+    if (!current.canEdit) return;
+    targets = await (targetDiscovery ??= discoverTargets());
+    setMode(!editing);
+  });
+
+  function pick(event: MouseEvent | KeyboardEvent) {
+    if (!editing || !(event.target instanceof Element)) return;
+    const fixed = event.target.closest('[data-copy-value]')?.closest('[data-copy-field]');
+    const selected = event.target.closest<HTMLElement>('.page-copy-selectable');
+    const target = selected && markers.get(selected);
+    if (!fixed && !target) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (fixed) {
+      fixed.querySelector<HTMLButtonElement>('[data-copy-edit]:not([hidden])')?.click();
+      return;
+    }
+    if (!target || dialog.open) return;
+    const copy = current.texts[`${target.scope}:${target.key}`];
+    selection = { target, revision: copy?.revision ?? 0 };
+    input.value = copy?.value ?? target.initial;
+    feedback.textContent = '';
+    dialog.showModal();
+    input.focus();
+    input.select();
+  }
+
+  document.addEventListener('click', pick, true);
+  document.addEventListener('keydown', event => {
+    if (event.target instanceof Element && event.target.matches('.page-copy-selectable') &&
+        (event.key === 'Enter' || event.key === ' ')) pick(event);
+    else if (event.key === 'Escape' && editing && !dialog.open && !(event.target instanceof HTMLInputElement)) setMode(false);
+  });
+
+  cancel.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('cancel', event => { if (save.disabled) event.preventDefault(); });
+  dialog.addEventListener('close', () => {
+    if (editing) selection?.target.wrapper?.focus();
+    selection = undefined;
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!selection || save.disabled) return;
+    const { target, revision } = selection;
+    save.disabled = cancel.disabled = input.disabled = true;
+    feedback.textContent = '正在保存…';
+    try {
+      await saveSiteText({ scope: target.scope, key: target.key }, input.value, revision);
+      dialog.close();
+    } catch (error) {
+      feedback.textContent = error instanceof Error ? error.message : '保存失败，请重试。';
+    } finally {
+      save.disabled = cancel.disabled = input.disabled = false;
+    }
+  });
+</script>
+
+<style is:global>
+  .page-copy-multiline { white-space: pre-wrap; }
+
+  .page-copy-selectable {
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    cursor: text;
+  }
+
+  .page-copy-selectable:hover, .page-copy-selectable:focus-visible {
+    outline: 1px dashed var(--accent);
+    outline-offset: 3px;
+  }
+
+  .page-copy-selectable[data-copy-empty]::after {
+    content: '空文字';
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  .page-text-dialog {
+    width: min(480px, calc(100% - 32px));
+    max-height: calc(100% - 40px);
+    padding: 23px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--card);
+    color: var(--ink-strong);
+    box-shadow: var(--shadow-lift);
+  }
+
+  .page-text-dialog::backdrop { background: #07142192; }
+  .page-text-dialog h2 { font-family: inherit; font-size: 1.2rem; }
+  .page-text-dialog textarea {
+    width: 100%;
+    resize: vertical;
+    min-height: 85px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--bg-soft);
+    color: var(--ink-strong);
+    font: inherit;
+  }
+
+  #site-page-text-status { margin: 4px 0 9px; color: var(--muted); font-size: 0.85rem; }
+  #site-page-text-status:empty { display: none; }
+  .page-text-actions { display: flex; gap: 8px; margin-top: 8px; }
+
+  .page-text-actions button {
+    padding: 5px 13px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font: 600 0.87rem/1.6 system-ui, sans-serif;
+    cursor: pointer;
+  }
+
+  .page-text-save { background: var(--accent); color: var(--on-accent); }
+  .page-text-cancel { background: var(--bg-soft); color: var(--ink); }
+  .page-text-actions button:disabled { opacity: 0.7; cursor: wait; }
+</style>

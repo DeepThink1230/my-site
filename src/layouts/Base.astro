@@ -3,6 +3,7 @@ import '../styles/global.css';
 import { SITE } from '../config';
 import SiteIntro from '../components/SiteIntro.astro';
 import SitePet from '../components/SitePet.astro';
+import PageTextEditor from '../components/PageTextEditor.astro';
 
 interface Props {
   title?: string;
@@ -24,6 +25,7 @@ const navItems = [
 ];
 
 const current = Astro.url.pathname;
+const isAdminPage = current === '/admin/' || current === '/admin';
 function isActive(href: string): boolean {
   if (href === '/') return current === '/';
   return current.startsWith(href);
@@ -56,7 +58,9 @@ function isActive(href: string): boolean {
         var enteringSite = newNavigation && !isInternal;
         var isHomepage = location.pathname === '/';
 
-        if (enteringSite) {
+        var isManagement = /^\/admin\/?$/.test(location.pathname);
+
+        if (enteringSite && !isManagement) {
           try {
             sessionStorage.removeItem('site-intro-seen');
             sessionStorage.removeItem('site-pet-greeted');
@@ -91,7 +95,11 @@ function isActive(href: string): boolean {
             <span class="leaf">🌱</span>
             {SITE.name}
           </a>
-          <button class="theme-btn" id="theme-btn" aria-label="切换日间/夜间模式">🌙</button>
+          <div class="site-header-actions" data-page-copy-ignore>
+            {!isAdminPage && <button class="site-admin-action" id="site-copy-mode" type="button" aria-pressed="false" hidden>编辑文字</button>}
+            <a class="site-admin-action" href="/admin/">管理</a>
+            <button class="theme-btn" id="theme-btn" type="button" aria-label="切换日间/夜间模式">🌙</button>
+          </div>
         </div>
         <nav class="nav">
           {navItems.map((item, order) => (
@@ -116,7 +124,8 @@ function isActive(href: string): boolean {
       </div>
     </footer>
 
-    <SitePet />
+    {!isAdminPage && <SitePet />}
+    {!isAdminPage && <PageTextEditor />}
     <div class="lightbox" id="lightbox"><img id="lightbox-img" src="" alt="放大查看" /></div>
 
     <script>

@@ -250,6 +250,36 @@ a, button, .hoverable, .zoomable {
   flex: 1;
 }
 
+.site-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: clamp(5px, 1.2vw, 9px);
+}
+
+.site-admin-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px clamp(7px, 1.3vw, 12px);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--accent-deep);
+  font: 600 0.78rem/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.site-admin-action[hidden] { display: none; }
+
+.site-admin-action:hover,
+.site-admin-action[aria-pressed='true'] {
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+}
+
 .theme-btn {
   border: 1.5px solid var(--line);
   background: var(--card);

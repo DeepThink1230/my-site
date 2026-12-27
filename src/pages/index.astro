@@ -2,6 +2,7 @@
 import { getCollection } from 'astro:content';
 import Base from '../layouts/Base.astro';
 import MomentItem from '../components/MomentItem.astro';
+import SiteCopyText from '../components/SiteCopyText.astro';
 import { SITE } from '../config';
 
 const posts = (await getCollection('posts')).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
@@ -13,8 +14,8 @@ const recentMoments = moments.slice(0, 4);
 
 <Base>
   <section class="card taped hero">
-    <h1 class="hello"><span class="wave">👋</span> 你好呀，欢迎来到{SITE.name}</h1>
-    <p class="motto">{SITE.motto}</p>
+    <h1 class="hello"><span class="wave">👋</span> <SiteCopyText field="welcome" initial={`你好呀，欢迎来到${SITE.name}`} /></h1>
+    <p class="motto"><SiteCopyText field="motto" initial={SITE.motto} /></p>
   </section>
 
   <section class="section">
@@ -34,7 +35,7 @@ const recentMoments = moments.slice(0, 4);
     </div>
     <div class="post-list">
       {recentPosts.map((p) => (
-        <a class="card taped hoverable post-card" href={`/essays/${p.id}/`} style="display:block">
+        <a class="card taped hoverable post-card" href={`/essays/${p.id}/`} data-page-text-anchor={`post:${p.id}`} style="display:block">
           <h3>{p.data.title}</h3>
           <div class="meta">
             <span>📅 {p.data.date.toISOString().slice(0, 10)}</span>

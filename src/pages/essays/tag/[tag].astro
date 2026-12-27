@@ -24,7 +24,7 @@ const { posts } = Astro.props;
   <h2 class="month-label" style="margin-top: 18px;">🏷️ #{tag} · 共 {posts.length} 篇</h2>
   <div class="post-list">
     {posts.map((p) => (
-      <a class="card hoverable post-card" href={`/essays/${p.id}/`} style="display:block">
+      <a class="card hoverable post-card" href={`/essays/${p.id}/`} data-page-text-anchor={`post:${p.id}`} style="display:block">
         <h3>{p.data.title}</h3>
         <div class="meta">
           <span>📅 {formatShort(p.data.date)}</span>

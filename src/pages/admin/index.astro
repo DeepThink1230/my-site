@@ -1,0 +1,145 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+
+<Base title="管理员登录">
+  <section class="card editor-room" aria-labelledby="editor-title">
+    <h1 id="editor-title">网站管理</h1>
+    <form id="editor-login" method="post">
+      <label for="editor-password">管理员密码</label>
+      <input id="editor-password" type="password" name="password" autocomplete="current-password" maxlength="512" required />
+      <button class="editor-primary" type="submit" disabled>登录</button>
+    </form>
+    <div id="editor-tools" hidden>
+      <p>进入页面后点「编辑文字」，再点想改的文字。</p>
+      <div class="editor-actions">
+        <a class="editor-primary" href="/">回首页编辑</a>
+        <button class="editor-exit" id="editor-logout" type="button">退出登录</button>
+      </div>
+    </div>
+    <p id="editor-result" role="status">正在检查登录状态…</p>
+  </section>
+</Base>
+
+<script>
+  import { announceCopyChange } from '../../scripts/site-copy';
+
+  const login = document.querySelector<HTMLFormElement>('#editor-login')!;
+  const password = document.querySelector<HTMLInputElement>('#editor-password')!;
+  const submit = login.querySelector<HTMLButtonElement>('button')!;
+  const tools = document.querySelector<HTMLElement>('#editor-tools')!;
+  const logout = document.querySelector<HTMLButtonElement>('#editor-logout')!;
+  const notice = document.querySelector<HTMLElement>('#editor-result')!;
+
+  function showSignedIn(signedIn: boolean) {
+    login.hidden = signedIn;
+    tools.hidden = !signedIn;
+  }
+
+  async function updateStatus() {
+    try {
+      const response = await fetch('/api/admin/session', { credentials: 'same-origin', cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.message || '暂时无法检查登录状态。');
+      showSignedIn(data.canEdit === true);
+      submit.disabled = !data.available;
+      notice.textContent = data.available ? '' : '当前预览尚未配置管理员密码。';
+    } catch {
+      notice.textContent = '请使用带数据库和管理接口的本地预览。';
+    }
+  }
+
+  login.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    notice.textContent = '正在登录…';
+    try {
+      const response = await fetch('/api/admin/session', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: password.value }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.message || '登录失败。');
+      password.value = '';
+      notice.textContent = '';
+      showSignedIn(true);
+      announceCopyChange();
+      tools.querySelector('a')?.focus();
+    } catch (error) {
+      notice.textContent = error instanceof Error ? error.message : '暂时无法登录。';
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  logout.addEventListener('click', async () => {
+    logout.disabled = true;
+    try {
+      const response = await fetch('/api/admin/session', { method: 'DELETE', credentials: 'same-origin' });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.message || '退出失败。');
+      showSignedIn(false);
+      announceCopyChange();
+      notice.textContent = '已退出登录。';
+      password.focus();
+    } catch (error) {
+      notice.textContent = error instanceof Error ? error.message : '暂时无法退出。';
+    } finally {
+      logout.disabled = false;
+    }
+  });
+
+  void updateStatus();
+</script>
+
+<style>
+  .editor-room {
+    max-width: 470px;
+    margin: 32px auto 0;
+    padding: clamp(24px, 5vw, 38px);
+  }
+
+  .editor-room h1 { margin-bottom: 21px; font-family: inherit; }
+
+  #editor-login:not([hidden]) {
+    display: grid;
+    gap: 9px;
+  }
+
+  #editor-login label { font-weight: 600; }
+
+  #editor-password {
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    color: var(--ink-strong);
+    background: var(--bg-soft);
+    font: inherit;
+  }
+
+  .editor-primary, .editor-exit {
+    justify-self: start;
+    padding: 7px 16px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font: 600 0.92rem/1.6 system-ui, sans-serif;
+    cursor: pointer;
+  }
+
+  .editor-primary, .editor-primary:hover {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .editor-exit { background: var(--bg-soft); color: var(--ink); }
+
+  .editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  #editor-result:not(:empty) { margin: 12px 0 0; color: var(--muted); }
+
+  button:disabled { opacity: 0.62; cursor: default; }
+</style>

@@ -23,7 +23,7 @@ const pics = moment.data.images
   .filter((meta): meta is ImageMetadata => Boolean(meta));
 ---
 
-<div class="moment">
+<div class="moment" data-page-text-anchor={`moment:${moment.id}`}>
   <div class="moment-date">
     {formatShort(moment.data.date)}
     {moment.data.mood && <span class="moment-mood">{moment.data.mood}</span>}

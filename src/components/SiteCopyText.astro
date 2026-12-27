@@ -1,0 +1,162 @@
+---
+import { editableFields } from '../site-copy-fields.js';
+
+interface Props {
+  field: keyof typeof editableFields;
+  initial: string;
+}
+const { field, initial } = Astro.props;
+const metadata = editableFields[field];
+---
+
+<span class="site-copy" data-copy-field={field} data-copy-initial={initial}>
+  <span data-copy-value>{initial}</span>
+  <button class="copy-pencil" type="button" aria-label={`编辑${metadata.label}`} title={`编辑${metadata.label}`} data-copy-edit hidden>✎</button>
+  <span class="copy-editor" data-copy-controls hidden>
+    <input type="text" aria-label={metadata.label} maxlength={metadata.limit} data-copy-input />
+    <span class="copy-actions">
+      <button class="copy-save" type="button" data-copy-save>保存</button>
+      <button class="copy-cancel" type="button" data-copy-cancel>取消</button>
+    </span>
+  </span>
+  <span class="copy-feedback" data-copy-feedback role="status"></span>
+</span>
+
+<script>
+  import { saveSiteText, subscribeSiteCopy, type CopyField, type CopyState } from '../scripts/site-copy';
+
+  document.querySelectorAll<HTMLElement>('[data-copy-field]').forEach(element => {
+    const field = element.dataset.copyField as CopyField;
+    const value = element.querySelector<HTMLElement>('[data-copy-value]')!;
+    const edit = element.querySelector<HTMLButtonElement>('[data-copy-edit]')!;
+    const controls = element.querySelector<HTMLElement>('[data-copy-controls]')!;
+    const input = element.querySelector<HTMLInputElement>('[data-copy-input]')!;
+    const save = element.querySelector<HTMLButtonElement>('[data-copy-save]')!;
+    const cancel = element.querySelector<HTMLButtonElement>('[data-copy-cancel]')!;
+    const feedback = element.querySelector<HTMLElement>('[data-copy-feedback]')!;
+    const initial = element.dataset.copyInitial ?? '';
+    let state: CopyState;
+    let revision = 0;
+
+    function closeEditor(returnFocus = true) {
+      controls.hidden = true;
+      value.hidden = false;
+      edit.hidden = !state.canEdit;
+      if (returnFocus && state.canEdit) edit.focus();
+    }
+
+    subscribeSiteCopy(updated => {
+      state = updated;
+      value.textContent = state.values[field]?.value ?? initial;
+      edit.hidden = !state.canEdit || !controls.hidden;
+      if (!state.canEdit && !controls.hidden) closeEditor(false);
+    });
+
+    edit.addEventListener('click', () => {
+      revision = state.values[field]?.revision ?? 0;
+      input.value = state.values[field]?.value ?? initial;
+      feedback.textContent = '';
+      value.hidden = true;
+      edit.hidden = true;
+      controls.hidden = false;
+      input.focus();
+      input.select();
+    });
+
+    cancel.addEventListener('click', () => {
+      feedback.textContent = '';
+      closeEditor();
+    });
+
+    async function saveValue() {
+      if (save.disabled) return;
+      save.disabled = cancel.disabled = input.disabled = true;
+      feedback.textContent = '正在保存…';
+      try {
+        await saveSiteText({ field }, input.value, revision);
+        feedback.textContent = '已保存';
+        closeEditor();
+      } catch (error) {
+        feedback.textContent = error instanceof Error ? error.message : '保存失败，请重试。';
+      } finally {
+        save.disabled = cancel.disabled = input.disabled = false;
+      }
+    }
+
+    save.addEventListener('click', saveValue);
+    controls.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !cancel.disabled) {
+        event.stopPropagation();
+        cancel.click();
+      }
+      if (event.key === 'Enter' && event.target === input && !event.isComposing) {
+        event.preventDefault();
+        void saveValue();
+      }
+    });
+  });
+</script>
+
+<style>
+  .copy-pencil[hidden], .copy-editor[hidden] { display: none; }
+
+  .copy-pencil {
+    margin-inline-start: 0.3em;
+    padding: 1px 9px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--bg-soft);
+    color: var(--accent-deep);
+    font: 500 0.92rem/1.55 system-ui, sans-serif;
+    cursor: pointer;
+    vertical-align: middle;
+  }
+
+  .copy-pencil:hover, .copy-cancel:hover { background: var(--accent-soft); }
+
+  .copy-editor {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    font: 500 0.87rem/1.5 system-ui, sans-serif;
+    vertical-align: middle;
+  }
+
+  .copy-editor input {
+    width: min(29ch, 100%, 72vw);
+    min-width: 0;
+    max-width: 100%;
+    padding: 7px 9px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--ink-strong);
+    font: inherit;
+  }
+
+  .copy-actions {
+    display: inline-flex;
+    gap: 4px;
+  }
+
+  .copy-actions button {
+    padding: 5px 9px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .copy-save { background: var(--accent); color: var(--on-accent); }
+  .copy-cancel { background: var(--bg-soft); color: var(--ink); }
+  .copy-actions button:disabled { opacity: 0.65; cursor: progress; }
+
+  .copy-feedback:not(:empty) {
+    display: inline-block;
+    margin-inline-start: 0.35em;
+    color: var(--accent-deep);
+    font: 500 0.78rem/1.5 system-ui, sans-serif;
+  }
+</style>

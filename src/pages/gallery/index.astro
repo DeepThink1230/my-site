@@ -33,7 +33,7 @@ function countOf(folder: string): number {
       const cover = coverOf(album.data.folder);
       const count = countOf(album.data.folder);
       return (
-        <a class="card taped hoverable album-card" href={`/gallery/${album.id}/`}>
+        <a class="card taped hoverable album-card" href={`/gallery/${album.id}/`} data-page-text-anchor={`album:${album.id}`}>
           <div class="cover">
             {cover ? (
               <Image src={cover} width={640} alt={album.data.title} loading="lazy" />

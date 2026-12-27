@@ -15,7 +15,7 @@ const grouped = groupByMonth(posts, (p) => p.data.date);
       <h2 class="month-label">{month}</h2>
       <div class="post-list">
         {items.map((p) => (
-          <a class="card taped hoverable post-card" href={`/essays/${p.id}/`} style="display:block">
+          <a class="card taped hoverable post-card" href={`/essays/${p.id}/`} data-page-text-anchor={`post:${p.id}`} style="display:block">
             <h3>{p.data.title}</h3>
             <div class="meta">
               <span>📅 {formatShort(p.data.date)}</span>
