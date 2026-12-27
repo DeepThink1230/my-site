@@ -1,6 +1,8 @@
 ---
 import '../styles/global.css';
 import { SITE } from '../config';
+import SiteIntro from '../components/SiteIntro.astro';
+import SitePet from '../components/SitePet.astro';
 
 interface Props {
   title?: string;
@@ -46,8 +48,25 @@ function isActive(href: string): boolean {
         document.documentElement.dataset.theme = saved || (prefers ? 'dark' : 'light');
       })();
     </script>
+    {current === '/' && (
+      <script is:inline>
+        (function () {
+          if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+          var browserIsLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+          var replay = browserIsLocal && new URLSearchParams(location.search).get('intro') === 'preview';
+          try {
+            if (!replay && sessionStorage.getItem('site-intro-seen') === 'whale-girl-welcome') return;
+            sessionStorage.setItem('site-intro-seen', 'whale-girl-welcome');
+          } catch {
+            // 储存空间不可用时仍可播放。
+          }
+          document.documentElement.dataset.siteIntro = '';
+        })();
+      </script>
+    )}
   </head>
   <body>
+    {current === '/' && <SiteIntro />}
     <header class="site-header">
       <div class="wrap">
         <div class="header-row">
@@ -58,8 +77,8 @@ function isActive(href: string): boolean {
           <button class="theme-btn" id="theme-btn" aria-label="切换日间/夜间模式">🌙</button>
         </div>
         <nav class="nav">
-          {navItems.map((item) => (
-            <a href={item.href} class={isActive(item.href) ? 'active' : ''}>{item.label}</a>
+          {navItems.map((item, order) => (
+            <a style={`--intro-nav-order: ${order};`} href={item.href} class={isActive(item.href) ? 'active' : ''}>{item.label}</a>
           ))}
         </nav>
       </div>
@@ -80,6 +99,7 @@ function isActive(href: string): boolean {
       </div>
     </footer>
 
+    <SitePet />
     <div class="lightbox" id="lightbox"><img id="lightbox-img" src="" alt="放大查看" /></div>
 
     <script>

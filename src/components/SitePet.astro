@@ -1,0 +1,326 @@
+---
+import { getImage } from 'astro:assets';
+import character from '../assets/whale-robot-pet.png';
+import { SITE } from '../config';
+
+const sprite = await getImage({ src: character, width: Math.min(character.width, 340), format: 'webp', quality: 88 });
+const welcome = `你好呀，欢迎来到${SITE.name}！`;
+---
+
+<aside id="site-pet" class="site-pet" aria-label="小鲸鱼机器人" data-welcome={welcome} hidden>
+  <button id="site-pet-toggle" class="pet-toggle" type="button" aria-label="和小鲸鱼打招呼" aria-controls="site-pet-panel" aria-expanded="false">
+    <span class="pet-art" style={`--pet-ratio: ${character.width} / ${character.height};`}>
+      <img class="pet-body" src={sprite.src} width={sprite.attributes.width} height={sprite.attributes.height} alt="" decoding="async" />
+      <img class="pet-arm" src={sprite.src} width={sprite.attributes.width} height={sprite.attributes.height} alt="" decoding="async" />
+    </span>
+  </button>
+  <div id="site-pet-panel" class="pet-panel" hidden>
+    <button class="pet-close" type="button" aria-label="收起小鲸鱼的问候">×</button>
+    <p class="pet-message" aria-live="polite"></p>
+    <nav class="pet-links" aria-label="小鲸鱼带你逛">
+      <a href="/gallery/">相册</a>
+      <a href="/essays/">随笔</a>
+      <a href="/guestbook/">留言板</a>
+    </nav>
+  </div>
+</aside>
+
+<script>
+  const pet = document.querySelector<HTMLElement>('#site-pet')!;
+  const toggle = pet.querySelector<HTMLButtonElement>('#site-pet-toggle')!;
+  const panel = pet.querySelector<HTMLElement>('#site-pet-panel')!;
+  const message = pet.querySelector<HTMLElement>('.pet-message')!;
+  const closeButton = pet.querySelector<HTMLButtonElement>('.pet-close')!;
+  const root = document.documentElement;
+  let welcomeTimer: number | undefined;
+  let dismissTimer: number | undefined;
+  let waveTimer: number | undefined;
+
+  function useFirstGreeting(): boolean {
+    try {
+      if (sessionStorage.getItem('site-pet-greeted')) return false;
+      sessionStorage.setItem('site-pet-greeted', '1');
+    } catch {
+      // One greeting on this page still works when storage is unavailable.
+    }
+    return true;
+  }
+
+  function showPanel(text: string) {
+    panel.hidden = false;
+    message.textContent = text;
+    toggle.setAttribute('aria-expanded', 'true');
+  }
+
+  function stopAutomaticGreeting() {
+    window.clearTimeout(welcomeTimer);
+    window.clearTimeout(dismissTimer);
+  }
+
+  function closePanel(returnFocus = false) {
+    stopAutomaticGreeting();
+    panel.hidden = true;
+    toggle.setAttribute('aria-expanded', 'false');
+    if (returnFocus) toggle.focus();
+  }
+
+  function wave() {
+    pet.dataset.wave = '';
+    window.clearTimeout(waveTimer);
+    waveTimer = window.setTimeout(() => {
+      delete pet.dataset.wave;
+      delete pet.dataset.entering;
+    }, 1750);
+  }
+
+  function showWhenReady() {
+    if (!pet.hidden || root.hasAttribute('data-site-intro') || document.hidden) return;
+    pet.hidden = false;
+    if (!useFirstGreeting()) return;
+
+    pet.dataset.entering = '';
+    wave();
+    welcomeTimer = window.setTimeout(() => {
+      showPanel(pet.dataset.welcome!);
+      dismissTimer = window.setTimeout(() => {
+        if (!panel.contains(document.activeElement) && !panel.matches(':hover')) closePanel();
+      }, 4700);
+    }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 470);
+  }
+
+  toggle.addEventListener('click', () => {
+    if (!panel.hidden) {
+      closePanel();
+      return;
+    }
+
+    stopAutomaticGreeting();
+    showPanel('想先逛哪里呀？');
+    wave();
+  });
+
+  closeButton.addEventListener('click', () => closePanel(true));
+  pet.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !panel.hidden) closePanel(true);
+  });
+  document.addEventListener('site:intro-finished', showWhenReady);
+  document.addEventListener('visibilitychange', showWhenReady);
+  window.addEventListener('pageshow', showWhenReady);
+  showWhenReady();
+</script>
+
+<style>
+  .site-pet[hidden],
+  .pet-panel[hidden] {
+    display: none;
+  }
+
+  .site-pet {
+    --pet-width: clamp(84px, 10vw, 128px);
+    position: fixed;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 70;
+  }
+
+  .pet-toggle {
+    position: relative;
+    display: block;
+    width: var(--pet-width);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 28px;
+    background: none;
+    cursor: pointer;
+  }
+
+  .pet-toggle::after {
+    position: absolute;
+    z-index: -1;
+    right: 16%;
+    bottom: -1px;
+    left: 20%;
+    height: 13px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, #3d8bc14d, transparent 74%);
+    content: '';
+  }
+
+  .pet-toggle:focus-visible,
+  .pet-close:focus-visible,
+  .pet-links a:focus-visible {
+    outline: 2px solid #548fc4;
+    outline-offset: 4px;
+  }
+
+  .pet-art {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: var(--pet-ratio);
+    filter: drop-shadow(0 4px 7px #1838663d);
+  }
+
+  .pet-art img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    user-select: none;
+    pointer-events: none;
+  }
+
+  .pet-arm {
+    visibility: hidden;
+    clip-path: polygon(0 31.3%, 22.8% 31.3%, 24.5% 35%, 28.2% 36%, 29% 42.4%, 31% 45.6%, 32.1% 49.6%, 34.3% 51.1%, 35.5% 53.7%, 34.7% 57%, 0 57%);
+    transform-origin: 32.1% 53.6%;
+  }
+
+  .pet-panel {
+    position: absolute;
+    right: calc(var(--pet-width) + 8px);
+    bottom: 25px;
+    box-sizing: border-box;
+    width: min(246px, calc(100vw - var(--pet-width) - 44px));
+    padding: 13px 15px 12px;
+    border: 1px solid color-mix(in srgb, var(--line) 76%, #72a6cb);
+    border-radius: 19px 19px 5px 19px;
+    color: var(--ink);
+    background: var(--card);
+    background: color-mix(in srgb, var(--card) 94%, #82c6f0);
+    box-shadow: 0 5px 22px #2d4d7921;
+  }
+
+  .pet-panel::after {
+    position: absolute;
+    right: -8px;
+    bottom: 11px;
+    width: 12px;
+    height: 12px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 76%, #72a6cb);
+    border-right: 1px solid color-mix(in srgb, var(--line) 76%, #72a6cb);
+    background: inherit;
+    transform: rotate(45deg);
+    content: '';
+  }
+
+  .pet-close {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    display: grid;
+    width: 29px;
+    height: 29px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--ink);
+    background: transparent;
+    font: 1rem/1 system-ui, sans-serif;
+    cursor: pointer;
+  }
+
+  .pet-close:hover {
+    background: var(--bg-soft);
+  }
+
+  .pet-message {
+    margin: 0 15px 8px 0;
+    color: var(--ink-strong);
+    font-size: 0.88rem;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .pet-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .pet-links a {
+    padding: 2px 9px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--ink);
+    font-size: 0.74rem;
+    line-height: 1.5;
+  }
+
+  .pet-links a:hover {
+    background: var(--bg-soft);
+  }
+
+  @media (max-width: 520px) {
+    .site-pet {
+      right: max(10px, env(safe-area-inset-right));
+      bottom: max(8px, env(safe-area-inset-bottom));
+    }
+
+    .pet-panel {
+      right: 7px;
+      bottom: calc(100% + 5px);
+      width: min(229px, calc(100vw - 36px));
+      border-radius: 17px;
+    }
+
+    .pet-panel::after {
+      right: 25px;
+      bottom: -7px;
+      border-top: 0;
+      border-right: 1px solid color-mix(in srgb, var(--line) 76%, #72a6cb);
+      border-bottom: 1px solid color-mix(in srgb, var(--line) 76%, #72a6cb);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pet-art {
+      transition: transform 180ms ease;
+    }
+
+    .pet-toggle:hover .pet-art {
+      transform: translateY(-4px);
+    }
+
+    [data-entering] .pet-toggle {
+      animation: pet-peek 720ms cubic-bezier(0.24, 0.78, 0.3, 1) both;
+    }
+
+    [data-wave] .pet-body {
+      clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 57%, 34.3% 57%, 35.1% 53.7%, 34% 51.1%, 32.1% 49.6%, 31% 45.6%, 29% 42.4%, 28.2% 36%, 24.5% 35%, 22.8% 31.3%, 0 31.3%);
+    }
+
+    [data-wave] .pet-arm {
+      visibility: visible;
+      animation: pet-wave 1.14s ease-in-out both;
+    }
+
+    [data-entering][data-wave] .pet-arm {
+      animation-delay: 400ms;
+    }
+
+    .pet-panel:not([hidden]) {
+      animation: pet-bubble 230ms ease-out both;
+    }
+  }
+
+  @keyframes pet-peek {
+    0% { transform: translate(14px, 110%) rotate(9deg); }
+    66% { transform: translate(0, -6px) rotate(-3deg); }
+    100% { transform: translate(0, 0) rotate(0); }
+  }
+
+  @keyframes pet-wave {
+    0%, 100% { transform: rotate(0); }
+    18%, 53% { transform: rotate(-13deg); }
+    35%, 70% { transform: rotate(14deg); }
+    87% { transform: rotate(-8deg); }
+  }
+
+  @keyframes pet-bubble {
+    from { opacity: 0; transform: translateY(5px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+</style>

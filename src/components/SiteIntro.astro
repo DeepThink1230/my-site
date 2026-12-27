@@ -1,0 +1,659 @@
+---
+import { getImage } from 'astro:assets';
+import focusedArtwork from '../assets/whale-girl-focus.png';
+import closedArtwork from '../assets/whale-girl-closed.png';
+import earlyArtwork from '../assets/whale-girl-lid-early.png';
+import midArtwork from '../assets/whale-girl-lid-mid.png';
+import lateArtwork from '../assets/whale-girl-lid-late.png';
+
+const frames = await Promise.all([
+  { position: 0, artwork: closedArtwork, width: 1152, quality: 86 },
+  { position: 0.27, artwork: earlyArtwork, width: 928, quality: 83 },
+  { position: 0.54, artwork: midArtwork, width: 928, quality: 83 },
+  { position: 0.79, artwork: lateArtwork, width: 928, quality: 83 },
+  { position: 1, artwork: focusedArtwork, width: 1152, quality: 86 },
+].map(async ({ position, artwork, width, quality }) => {
+  const image = await getImage({ src: artwork, width: Math.min(artwork.width, width), format: 'webp', quality });
+  return { position, src: image.src };
+}));
+
+const eyes = [
+  { irisX: 40.5, irisY: 65.25, irisW: 8.6, irisH: 7.4 },
+  { irisX: 64.65, irisY: 62.15, irisW: 8.6, irisH: 7.6 },
+];
+const dataPackets = [
+  '01011010 11000101 00110110 10101100 01100101 ',
+  '10010111 01001100 11101001 00111010 01010011 ',
+  '01101100 10110110 00011101 01010110 10011001 ',
+  '10101001 00011011 01011100 11010010 01101010 ',
+];
+const dataRows = Array.from({ length: 24 }, (_, index) => ({
+  digits: dataPackets[index % dataPackets.length].repeat(5),
+  red: index % 5 === 1 || index % 8 === 4,
+  duration: 4.9 + (index % 7) * 1.27,
+  offset: -(index * 0.91),
+  opacity: 0.32 + (index % 4) * 0.11,
+  reverse: index % 4 === 1 || index % 4 === 2,
+}));
+const codeColumns = ['01001101', '10110100', '01011010'];
+const welcome = [
+  ['10001', '10001', '10001', '10101', '10101', '11011', '10001'],
+  ['00000', '00000', '01110', '10001', '11111', '10000', '01111'],
+  ['110', '010', '010', '010', '010', '010', '011'],
+  ['00000', '00000', '01111', '10000', '10000', '10000', '01111'],
+  ['00000', '00000', '01110', '10001', '10001', '10001', '01110'],
+  ['0000000', '0000000', '1101100', '1010010', '1010010', '1010010', '1010010'],
+  ['00000', '00000', '01110', '10001', '11111', '10000', '01111'],
+];
+---
+
+<div id="site-intro" class="site-intro" aria-label="网站开场" hidden>
+  <div class="intro-art" aria-hidden="true">
+    <div
+      class="intro-portrait"
+      style={`--portrait-ratio: ${focusedArtwork.width} / ${focusedArtwork.height};`}
+    >
+      <div class="intro-camera">
+        {frames.map(frame => (
+          <img
+            class="intro-source"
+            data-src={frame.src}
+            data-position={frame.position}
+            fetchpriority={frame.position === 0 || frame.position === 1 ? 'high' : 'auto'}
+            alt=""
+            hidden
+          />
+        ))}
+        <canvas class="intro-face"></canvas>
+        {eyes.map((eye, eyeIndex) => (
+          <div
+            class="intro-iris"
+            style={`--iris-x: ${eye.irisX}%; --iris-y: ${eye.irisY}%; --iris-w: ${eye.irisW}%; --iris-h: ${eye.irisH}%;`}
+          >
+            {codeColumns.map((column, columnIndex) => {
+              const digits = Array.from(column).join('\n');
+              return (
+                <span
+                  class="intro-bits"
+                  style={`--column-offset: ${-(eyeIndex + columnIndex) * 0.29}s;`}
+                >{digits + '\n' + digits + '\n'}</span>
+              );
+            })}
+          </div>
+        ))}
+        <div class="intro-scan"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="intro-flow" aria-hidden="true">
+    {dataRows.map(row => (
+      <div class:list={['intro-flow-row', { red: row.red }]} style={`--row-opacity: ${row.opacity};`}>
+        <div class="intro-flow-strip" style={`--row-duration: ${row.duration}s; --row-offset: ${row.offset}s; --row-direction: ${row.reverse ? 'reverse' : 'normal'};`}>
+          <span>{row.digits}</span><span>{row.digits}</span>
+        </div>
+      </div>
+    ))}
+  </div>
+
+  <div class="intro-brand">
+    <div class="intro-brand-copy" role="img" aria-label="Welcome">
+      {welcome.map((glyph, letter) => (
+        <span class="intro-glyph" aria-hidden="true" style={`--glyph-width: ${glyph[0].length};`}>
+          {Array.from(glyph.join(''), (cell, index) => (
+            <span>{cell === '1' ? (index + letter) % 2 : ''}</span>
+          ))}
+        </span>
+      ))}
+    </div>
+    <span class="intro-rail" aria-hidden="true"></span>
+  </div>
+  <div class="intro-nav-track" aria-hidden="true" hidden></div>
+  <button class="intro-skip" type="button">跳过 <kbd>Esc</kbd></button>
+</div>
+
+<script>
+  import { createEyelidRenderer } from '../scripts/intro-eyelids';
+  import { slideCodeIntoNav } from '../scripts/intro-handoff';
+
+  const intro = document.getElementById('site-intro');
+  const root = document.documentElement;
+  if (intro && root.hasAttribute('data-site-intro')) runOpening(intro);
+
+  function runOpening(overlay: HTMLElement) {
+    const images = [...overlay.querySelectorAll<HTMLImageElement>('img[data-src]')];
+    const canvas = overlay.querySelector<HTMLCanvasElement>('.intro-face')!;
+    const navigation = document.querySelector<HTMLElement>('.site-header .nav');
+    let tearDownEyes: (() => void) | undefined;
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let loadTimeout: number | undefined;
+    let animationFrame = 0;
+    let closing = false;
+    const failSafe = window.setTimeout(finish, 6300);
+
+    function finish(event?: Event) {
+      closing = true;
+      window.clearTimeout(loadTimeout);
+      window.clearTimeout(failSafe);
+      cancelAnimationFrame(animationFrame);
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('focusin', onFocus);
+      motionPreference.removeEventListener('change', onMotionChange);
+      window.removeEventListener('pagehide', finish);
+      delete root.dataset.siteIntro;
+      if (navigation) delete navigation.dataset.introArriving;
+      overlay.remove();
+      tearDownEyes?.();
+      if (event?.type !== 'pagehide') document.dispatchEvent(new Event('site:intro-finished'));
+    }
+
+    function skip() {
+      if (closing) return;
+      closing = true;
+      cancelAnimationFrame(animationFrame);
+      overlay.dataset.skipping = '';
+    }
+
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        skip();
+      }
+    }
+
+    function onFocus(event: FocusEvent) {
+      if (!overlay.contains(event.target as Node)) finish();
+    }
+
+    function onMotionChange(event: MediaQueryListEvent) {
+      if (event.matches) finish();
+    }
+
+    overlay.addEventListener('animationend', event => {
+      if (event.target === overlay) finish();
+    });
+    overlay.addEventListener('click', skip);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocus);
+    motionPreference.addEventListener('change', onMotionChange);
+    window.addEventListener('pagehide', finish, { once: true });
+
+    const artworkReady = Promise.allSettled(images.map(image => {
+      image.src = image.dataset.src!;
+      return image.decode();
+    }));
+
+    const loadLimit = new Promise<void>(resolve => {
+      loadTimeout = window.setTimeout(resolve, 1350);
+    });
+
+    Promise.race([artworkReady, loadLimit]).then(() => {
+      window.clearTimeout(loadTimeout);
+      if (closing) return;
+
+      const poses = images
+        .filter(image => image.complete && image.naturalWidth > 0)
+        .map(image => ({ position: Number(image.dataset.position), image }));
+      if (poses[0]?.position !== 0 || poses.at(-1)?.position !== 1) {
+        skip();
+        return;
+      }
+
+      const renderer = createEyelidRenderer(canvas, poses);
+      if (!renderer) {
+        skip();
+        return;
+      }
+
+      tearDownEyes = renderer.dispose;
+      renderer.display(0);
+      overlay.dataset.playing = '';
+      const timeline = overlay.getAnimations().find(animation =>
+        'animationName' in animation && animation.animationName === 'intro-exit'
+      );
+      const started = performance.now();
+      let lastPose = 0;
+      let handedOff = false;
+
+      function animate(now: number) {
+        const elapsed = typeof timeline?.currentTime === 'number' ? timeline.currentTime : now - started;
+        const progress = Math.min(1, Math.max(0, (elapsed - 590) / 1320));
+        if (progress !== lastPose) {
+          renderer!.display(progress);
+          lastPose = progress;
+        }
+        if (!handedOff && elapsed >= 3190) {
+          if (navigation) slideCodeIntoNav(overlay, navigation);
+          overlay.dataset.handoff = '';
+          handedOff = true;
+        }
+        if (!handedOff && !closing) animationFrame = requestAnimationFrame(animate);
+      }
+
+      animationFrame = requestAnimationFrame(animate);
+    });
+  }
+</script>
+
+<style>
+  @media (prefers-reduced-motion: no-preference) {
+    :global(html[data-site-intro]) {
+      scrollbar-color: #16344a #030610;
+    }
+
+    :global(html[data-site-intro]) .site-intro {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: block;
+      overflow: hidden;
+      isolation: isolate;
+      color: #edf9ff;
+      background: #030610;
+      animation: intro-skip-out 240ms ease 5.2s forwards;
+    }
+
+    :global(html[data-site-intro]) .site-intro[data-playing] {
+      animation: intro-exit 4.65s ease both;
+    }
+
+    :global(html[data-site-intro]) .site-intro[data-skipping] {
+      pointer-events: none;
+      animation: intro-skip-out 220ms ease both;
+    }
+
+    .site-intro::before {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background:
+        radial-gradient(ellipse at 83% 47%, #173654, transparent 58%),
+        radial-gradient(ellipse at 16% 65%, #0a1828, transparent 54%),
+        linear-gradient(#77cbf313 1px, transparent 1px) center / 56px 56px,
+        linear-gradient(90deg, #77cbf313 1px, transparent 1px) center / 56px 56px;
+      content: '';
+    }
+
+    .intro-art {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      mask-image: linear-gradient(90deg, transparent 25%, #000 59%);
+    }
+
+    .intro-art::after {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background: linear-gradient(0deg, #030610 0%, transparent 29%, transparent 79%, #06102247 100%);
+      pointer-events: none;
+      content: '';
+    }
+
+    .intro-portrait {
+      --portrait-width: min(1780px, max(101vw, 140vh));
+      position: absolute;
+      top: 48%;
+      left: calc(83vw - var(--portrait-width) * 0.410);
+      width: var(--portrait-width);
+      aspect-ratio: var(--portrait-ratio);
+      transform: translateY(-65%);
+      container-type: inline-size;
+    }
+
+    .intro-camera {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      transform-origin: 41% 65%;
+      filter: brightness(0.76) saturate(0.9);
+    }
+
+    .intro-source {
+      display: none;
+    }
+
+    .intro-face {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .intro-flow {
+      position: absolute;
+      z-index: 1;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-evenly;
+      overflow: hidden;
+      padding-block: 6px;
+      pointer-events: none;
+      mix-blend-mode: screen;
+      mask-image: radial-gradient(ellipse at 83% 48%, #0006, #000 42%);
+      opacity: 0;
+    }
+
+    .intro-flow-row {
+      color: #53f7a7;
+      font: 600 clamp(0.65rem, 1.14vw, 1.04rem) / 1 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+      letter-spacing: 0.16em;
+      white-space: pre;
+      text-shadow: 0 0 10px currentColor;
+      opacity: var(--row-opacity);
+    }
+
+    .intro-flow-row.red {
+      color: #ff666f;
+    }
+
+    .intro-flow-strip {
+      display: flex;
+      width: max-content;
+    }
+
+    .site-intro[data-playing] .intro-flow {
+      animation: intro-flow-in 700ms ease-out both;
+    }
+
+    .site-intro[data-playing] .intro-flow-strip {
+      animation: intro-data-stream var(--row-duration) linear var(--row-offset) infinite var(--row-direction);
+    }
+
+    .intro-iris {
+      position: absolute;
+      top: var(--iris-y);
+      left: var(--iris-x);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      align-items: start;
+      width: var(--iris-w);
+      height: var(--iris-h);
+      overflow: hidden;
+      border-radius: 50%;
+      mask-image: radial-gradient(ellipse, #000 20%, #000 54%, transparent 75%);
+      background: radial-gradient(ellipse at 54% 52%, #103e45aa, transparent 72%);
+      color: #d4fff3;
+      font: 700 clamp(7px, 1.02cqw, 17px) / 1.02 ui-monospace, 'Cascadia Mono', monospace;
+      text-align: center;
+      text-shadow: 0 0 5px #42ffe5, 0 0 10px #19d6f3;
+      mix-blend-mode: screen;
+      opacity: 0;
+      transform: translate(-50%, -50%);
+    }
+
+    .intro-bits {
+      margin-top: -27%;
+      white-space: pre;
+      will-change: transform;
+    }
+
+    .intro-bits:nth-child(2) {
+      color: #fff;
+    }
+
+    .intro-scan {
+      position: absolute;
+      top: 45%;
+      right: 0;
+      left: 7%;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, #65d6ff7d 23%, #e2ffff 54%, transparent);
+      box-shadow: 0 0 15px 3px #4dcbee5c;
+      opacity: 0;
+    }
+
+    .intro-brand {
+      position: absolute;
+      z-index: 2;
+      top: 52%;
+      left: clamp(28px, 8.2vw, 155px);
+      width: max-content;
+      max-width: 47vw;
+      padding-left: clamp(12px, 2vw, 26px);
+      transform: translateY(-50%);
+    }
+
+    .intro-brand::before {
+      position: absolute;
+      top: 0.35rem;
+      bottom: 0.85rem;
+      left: 0;
+      width: 1px;
+      background: linear-gradient(transparent, #81dfff8a, transparent);
+      opacity: 0;
+      content: '';
+    }
+
+    .intro-brand-copy {
+      --cell: clamp(6px, 1vw, 14px);
+      display: flex;
+      gap: calc(var(--cell) * 0.82);
+      color: #fff;
+      font: 700 calc(var(--cell) * 0.97) / 1 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+      text-shadow: 0 0 5px #e7fdff, 0 0 16px #82d5ff94;
+      opacity: 0;
+    }
+
+    .intro-glyph {
+      display: grid;
+      grid-template-columns: repeat(var(--glyph-width), var(--cell));
+      grid-auto-rows: var(--cell);
+      justify-items: center;
+      align-items: center;
+    }
+
+    .intro-rail {
+      display: block;
+      width: min(78%, 295px);
+      height: 1px;
+      margin-top: 18px;
+      background: linear-gradient(90deg, #a8f3ff, #66c3eb7a 28%, transparent);
+      box-shadow: 0 0 10px #5eddff45;
+      transform: scaleX(0);
+      transform-origin: left;
+    }
+
+    .intro-nav-track {
+      position: fixed;
+      z-index: 4;
+      display: grid;
+      align-items: center;
+      overflow: hidden;
+      border: 1px solid transparent;
+      background: linear-gradient(90deg, #0f313e54, #173b46b8, #0f313e54);
+      box-shadow: 0 0 22px #65d7dc45, inset 0 0 14px #86edf02c;
+      pointer-events: none;
+    }
+
+    .intro-nav-track[hidden] {
+      display: none;
+    }
+
+    .intro-nav-track .intro-flow-row {
+      color: #a6f6e1;
+      opacity: 1;
+    }
+
+    .intro-flow-row {
+      transition: opacity 430ms ease;
+    }
+
+    .intro-flow-row[data-handoff-source] {
+      visibility: hidden;
+    }
+
+    .site-intro[data-handoff] .intro-flow > .intro-flow-row {
+      opacity: 0.06;
+    }
+
+    .intro-brand,
+    .intro-art {
+      transition: opacity 660ms ease;
+    }
+
+    .site-intro[data-handoff] .intro-brand,
+    .site-intro[data-handoff] .intro-art {
+      opacity: 0.12;
+    }
+
+    .intro-skip {
+      position: absolute;
+      z-index: 3;
+      right: max(16px, env(safe-area-inset-right));
+      bottom: max(16px, env(safe-area-inset-bottom));
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 44px;
+      padding: 0 13px;
+      border: 1px solid #8bd0e14d;
+      border-radius: 999px;
+      color: #c1d8de;
+      background: #07121bcc;
+      font: inherit;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+
+    .intro-skip:hover,
+    .intro-skip:focus-visible {
+      border-color: #a9edf5;
+      color: #fff;
+    }
+
+    .intro-skip kbd {
+      color: #9bb8c5;
+      font-size: 0.75em;
+    }
+
+    @media (pointer: coarse) {
+      .intro-skip kbd { display: none; }
+    }
+
+    .site-intro[data-playing] .intro-camera {
+      animation: intro-camera-in 4.1s cubic-bezier(0.15, 0.78, 0.22, 1) both;
+    }
+
+    .site-intro[data-playing] .intro-iris {
+      animation: intro-code-light 2.35s ease 1.76s both;
+    }
+
+    .site-intro[data-playing] .intro-bits {
+      animation: intro-code-drift 1.36s linear var(--column-offset) infinite;
+    }
+
+    .site-intro[data-playing] .intro-scan {
+      animation: intro-scan 1s 1.02s ease-in-out both;
+    }
+
+    .site-intro[data-playing] .intro-brand-copy {
+      animation: intro-wordmark 0.72s ease 1.04s both;
+    }
+
+    .site-intro[data-playing] .intro-brand::before {
+      animation: intro-wordmark 0.65s ease 0.82s both;
+    }
+
+    .site-intro[data-playing] .intro-rail {
+      animation: intro-rail 0.66s ease 1.27s both;
+    }
+
+    @media (max-width: 700px) {
+      .intro-flow {
+        mask-image: radial-gradient(ellipse at 51% 45%, #0005, #000 57%);
+      }
+
+      .intro-art {
+        mask-image: linear-gradient(#000 0%, #000 60%, transparent 100%);
+      }
+
+      .intro-portrait {
+        --portrait-width: clamp(490px, 128vw, 750px);
+        top: 43%;
+        left: 50%;
+        transform: translate(-50%, -61%);
+      }
+
+      .intro-brand {
+        top: auto;
+        bottom: max(104px, 15%);
+        left: 50%;
+        max-width: 92vw;
+        padding-left: 0;
+        text-align: center;
+        transform: translateX(-50%);
+      }
+
+      .intro-brand::before {
+        display: none;
+      }
+
+      .intro-brand-copy {
+        --cell: clamp(5px, 2.1vw, 11px);
+      }
+
+      .intro-rail {
+        width: 100%;
+        margin: 12px auto 0;
+        transform-origin: center;
+        background: linear-gradient(90deg, transparent, #82e8fe 50%, transparent);
+      }
+    }
+  }
+
+  @keyframes intro-camera-in {
+    0% { opacity: 0; transform: scale(0.98); }
+    13% { opacity: 1; }
+    100% { opacity: 1; transform: scale(1.061); }
+  }
+
+  @keyframes intro-flow-in {
+    from { opacity: 0; }
+    to { opacity: 0.85; }
+  }
+
+  @keyframes intro-data-stream {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+
+  @keyframes intro-code-light {
+    0% { opacity: 0; }
+    17% { opacity: 0.92; }
+    58% { opacity: 0.66; }
+    100% { opacity: 0.81; }
+  }
+
+  @keyframes intro-code-drift {
+    from { transform: translateY(-50%); }
+    to { transform: translateY(0); }
+  }
+
+  @keyframes intro-scan {
+    0% { top: 43%; opacity: 0; }
+    23% { opacity: 0.57; }
+    67% { opacity: 0.3; }
+    100% { top: 75%; opacity: 0; }
+  }
+
+  @keyframes intro-wordmark {
+    from { opacity: 0; filter: blur(5px); transform: translateX(-10px); }
+    to { opacity: 1; filter: blur(0); transform: translateX(0); }
+  }
+
+  @keyframes intro-rail {
+    to { transform: scaleX(1); }
+  }
+
+  @keyframes intro-exit {
+    0%, 75% { opacity: 1; }
+    100% { opacity: 0; visibility: hidden; }
+  }
+
+  @keyframes intro-skip-out {
+    to { opacity: 0; visibility: hidden; }
+  }
+</style>
