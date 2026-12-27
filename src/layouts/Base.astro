@@ -48,22 +48,39 @@ function isActive(href: string): boolean {
         document.documentElement.dataset.theme = saved || (prefers ? 'dark' : 'light');
       })();
     </script>
-    {current === '/' && (
-      <script is:inline>
-        (function () {
-          if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-          var browserIsLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-          var replay = browserIsLocal && new URLSearchParams(location.search).get('intro') === 'preview';
+    <script is:inline>
+      (function () {
+        var navigation = performance.getEntriesByType('navigation')[0];
+        var newNavigation = !navigation || navigation.type === 'navigate';
+        var isInternal = document.referrer && new URL(document.referrer).origin === location.origin;
+        var enteringSite = newNavigation && !isInternal;
+        var isHomepage = location.pathname === '/';
+
+        if (enteringSite) {
           try {
-            if (!replay && sessionStorage.getItem('site-intro-seen') === 'whale-girl-welcome') return;
-            sessionStorage.setItem('site-intro-seen', 'whale-girl-welcome');
+            sessionStorage.removeItem('site-intro-seen');
+            sessionStorage.removeItem('site-pet-greeted');
           } catch {
-            // 储存空间不可用时仍可播放。
+            // 首页入口在浏览器禁用存储时仍然可用。
           }
-          document.documentElement.dataset.siteIntro = '';
-        })();
-      </script>
-    )}
+          if (!isHomepage) {
+            location.replace('/');
+            return;
+          }
+        }
+
+        if (!isHomepage || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        var browserIsLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+        var replay = browserIsLocal && new URLSearchParams(location.search).get('intro') === 'preview';
+        try {
+          if (!replay && sessionStorage.getItem('site-intro-seen') === 'whale-girl-welcome') return;
+          sessionStorage.setItem('site-intro-seen', 'whale-girl-welcome');
+        } catch {
+          // 储存空间不可用时仍可播放。
+        }
+        document.documentElement.dataset.siteIntro = '';
+      })();
+    </script>
   </head>
   <body>
     {current === '/' && <SiteIntro />}
